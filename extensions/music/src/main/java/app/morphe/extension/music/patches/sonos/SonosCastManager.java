@@ -65,6 +65,13 @@ final class SonosCastManager {
      * if polling stops without a disconnect.
      */
     private static final long WAKE_LOCK_TIMEOUT_MILLIS = TimeUnit.MINUTES.toMillis(1);
+    /**
+     * Volume of the phone tracks while casting. Not 0: HyperOS (PowerKeeper) pauses tracks that
+     * stay muted for 60 s with the screen off, which stops the streamed audio (#5611).
+     * About -60 dB, so the phone stays silent. The streamed audio is copied before the volume is
+     * applied and is not affected.
+     */
+    private static final float CASTING_TRACK_VOLUME = 0.001f;
 
     private static final ScheduledExecutorService pollExecutor = Executors.newSingleThreadScheduledExecutor();
 
@@ -355,7 +362,7 @@ final class SonosCastManager {
         synchronized (playerVolumes) {
             playerVolumes.put(track, volume);
         }
-        return isConnected() ? 0 : volume;
+        return isConnected() ? CASTING_TRACK_VOLUME : volume;
     }
 
     /**
@@ -364,7 +371,7 @@ final class SonosCastManager {
     private static void applyPlayerVolumes(boolean mute) {
         synchronized (playerVolumes) {
             for (Map.Entry<AudioTrack, Float> entry : playerVolumes.entrySet()) {
-                entry.getKey().setVolume(mute ? 0 : entry.getValue());
+                entry.getKey().setVolume(mute ? CASTING_TRACK_VOLUME : entry.getValue());
             }
         }
     }
