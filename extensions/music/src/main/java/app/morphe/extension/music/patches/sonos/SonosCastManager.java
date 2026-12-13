@@ -73,6 +73,15 @@ final class SonosCastManager {
      */
     private static final float CASTING_TRACK_VOLUME = 0.001f;
 
+    /**
+     * Phone media volume step while casting. Not 0, for the same reason as the track volume.
+     */
+    private static final int CASTING_PHONE_VOLUME = 1;
+    /**
+     * Phone media volume before connecting, or -1 if it was not changed.
+     */
+    private static int previousPhoneVolume = UNKNOWN_VOLUME;
+
     private static final ScheduledExecutorService pollExecutor = Executors.newSingleThreadScheduledExecutor();
 
     @Nullable
@@ -212,6 +221,7 @@ final class SonosCastManager {
         streamSeen = false;
 
         applyPlayerVolumes(true);
+        lowerPhoneVolume(Utils.getContext());
         SmartLoudnessPatch.onSonosRouteChanged();
         acquireLocks(Utils.getContext());
         syncSessionPlayback();
@@ -270,7 +280,39 @@ final class SonosCastManager {
         deliverDeferredFocusChange();
         syncSessionPlayback();
         applyPlayerVolumes(false);
+        restorePhoneVolume(Utils.getContext());
         SmartLoudnessPatch.onSonosRouteChanged();
+    }
+
+    private static void lowerPhoneVolume(Context context) {
+        try {
+            final AudioManager audioManager = context.getSystemService(AudioManager.class);
+            final int volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+            // Switching speakers must not overwrite the volume saved for the first one.
+            if (previousPhoneVolume == UNKNOWN_VOLUME && volume > CASTING_PHONE_VOLUME) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, CASTING_PHONE_VOLUME, 0);
+                previousPhoneVolume = volume;
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "lowerPhoneVolume failure", ex);
+        }
+    }
+
+    private static void restorePhoneVolume(Context context) {
+        final int volume = previousPhoneVolume;
+        if (volume == UNKNOWN_VOLUME) {
+            return;
+        }
+        previousPhoneVolume = UNKNOWN_VOLUME;
+        try {
+            final AudioManager audioManager = context.getSystemService(AudioManager.class);
+            // Keep a volume the user changed while casting.
+            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == CASTING_PHONE_VOLUME) {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0);
+            }
+        } catch (Exception ex) {
+            Logger.printException(() -> "restorePhoneVolume failure", ex);
+        }
     }
 
     private static void deliverDeferredFocusChange() {
