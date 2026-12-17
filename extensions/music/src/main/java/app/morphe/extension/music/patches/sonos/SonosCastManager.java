@@ -68,10 +68,10 @@ final class SonosCastManager {
     /**
      * Volume of the phone tracks while casting. Not 0: HyperOS (PowerKeeper) pauses tracks that
      * stay muted for 60 s with the screen off, which stops the streamed audio (#5611).
-     * About -60 dB, so the phone stays silent. The streamed audio is copied before the volume is
+     * About -80 dB, so the phone stays silent. The streamed audio is copied before the volume is
      * applied and is not affected.
      */
-    private static final float CASTING_TRACK_VOLUME = 0.001f;
+    private static final float CASTING_TRACK_VOLUME = 0.0001f;
 
     /**
      * Phone media volume step while casting. Not 0, for the same reason as the track volume.
