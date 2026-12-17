@@ -58,8 +58,10 @@ final class SonosDiscovery {
 
     private static final int SONOS_PORT = 1400;
     private static final String SONOS_DESCRIPTION_PATH = "/xml/device_description.xml";
-    private static final int PROBE_THREADS = 16;
-    private static final int PROBE_TIMEOUT_MILLIS = 800;
+    private static final int PROBE_THREADS = 4;
+    private static final int PROBE_TIMEOUT_MILLIS = 300;
+    private static final long PROBE_DELAY_MILLIS = 2000;
+    private static final long PROBE_INTERVAL_MILLIS = 15;
     private static final int LAST_HOST_ADDRESS = 254;
     private static final int DESCRIPTION_TIMEOUT_MILLIS = 2000;
 
@@ -98,7 +100,18 @@ final class SonosDiscovery {
         final int id = ++searchId;
         requestedLocations.clear();
         executor.execute(() -> searchSsdp(id));
-        executor.execute(() -> probeSubnet(id));
+        executor.execute(() -> {
+            try {
+                // Wait for SSDP to find devices first before falling back to subnet probing.
+                Thread.sleep(PROBE_DELAY_MILLIS);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            if (id == searchId && devices.isEmpty()) {
+                probeSubnet(id);
+            }
+        });
     }
 
     static void stopSearch() {
@@ -177,21 +190,34 @@ final class SonosDiscovery {
 
         final String subnet = localIp.substring(0, localIp.lastIndexOf('.') + 1);
         final ExecutorService probePool = Executors.newFixedThreadPool(PROBE_THREADS);
-        for (int host = 1; host <= LAST_HOST_ADDRESS; host++) {
-            final String location = "http://" + subnet + host + ":" + SONOS_PORT + SONOS_DESCRIPTION_PATH;
-            probePool.execute(() -> {
-                if (id != searchId || !requestedLocations.add(location)) {
-                    return;
+        try {
+            for (int host = 1; host <= LAST_HOST_ADDRESS; host++) {
+                if (id != searchId) {
+                    break;
                 }
+                final String location = "http://" + subnet + host + ":" + SONOS_PORT + SONOS_DESCRIPTION_PATH;
+                probePool.execute(() -> {
+                    if (id != searchId || !requestedLocations.add(location)) {
+                        return;
+                    }
+                    try {
+                        addDevice(location, fetch(location, PROBE_TIMEOUT_MILLIS));
+                    } catch (IOException ex) {
+                        // Most addresses have no speaker.
+                        Logger.printVerbose(() -> "No speaker at " + location, ex);
+                    }
+                });
+
                 try {
-                    addDevice(location, fetch(location, PROBE_TIMEOUT_MILLIS));
-                } catch (IOException ex) {
-                    // Most addresses have no speaker.
-                    Logger.printVerbose(() -> "No speaker at " + location, ex);
+                    Thread.sleep(PROBE_INTERVAL_MILLIS);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    break;
                 }
-            });
+            }
+        } finally {
+            probePool.shutdown();
         }
-        probePool.shutdown();
     }
 
     private static String fetch(String url, int timeoutMillis) throws IOException {
